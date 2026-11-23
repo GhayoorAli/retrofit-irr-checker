@@ -1,0 +1,55 @@
+# Optional local services. The app itself runs with `pnpm dev` on the host.
+# Ports are offset from the defaults so they do not clash with other local projects.
+#
+#   docker compose up -d postgres         # real PostgreSQL instead of embedded PGlite (port 5440)
+#   docker compose up -d n8n mailpit      # reconciliation workflow + local inbox
+#   pnpm n8n:setup                        # import the workflow and SMTP credential, activate
+#
+# n8n:     http://localhost:5690
+# Mailpit: http://localhost:8026   (catches every email n8n sends)
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: retrofit
+      POSTGRES_PASSWORD: retrofit
+      POSTGRES_DB: retrofit
+    ports:
+      - "5440:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:1.123.5
+    ports:
+      - "5690:5678"
+    environment:
+      # The workflow reads its settings from $env.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      GENERIC_TIMEZONE: Europe/Berlin
+      TZ: Europe/Berlin
+      WEBHOOK_URL: http://localhost:5690/
+      RETROFIT_APP_URL: ${RETROFIT_APP_URL:-http://host.docker.internal:3000}
+      RETROFIT_API_TOKEN: ${API_TOKEN:-}
+      N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:-local-dev-secret}
+      REPORT_FROM_EMAIL: reconciliation@retrofit.local
+      REPORT_TO_EMAIL: finance@retrofit.local
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./n8n:/workflows:ro
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "8026:8025" # web inbox and API
+      - "1026:1025" # SMTP; n8n reaches it as mailpit:1025
+
+volumes:
+  postgres-data:
+  n8n-data:
