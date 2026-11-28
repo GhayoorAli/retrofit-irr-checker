@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { MAX_COMPARE } from "@/lib/compare";
 import { formatEuro, formatPercent, formatYears } from "@/lib/format";
+import { reconciliationStatus } from "@/lib/reconciliationStatus";
 import { buttonClass, StatusBadge } from "./ui";
 
 export interface ScenarioTableRow {
@@ -16,15 +17,25 @@ export interface ScenarioTableRow {
   equityIrr: number | null;
   paybackYears: number | null;
   warningCount: number;
+  verdict: "good" | "warning" | "critical";
   latestRun: { ok: boolean; discrepancyCount: number; createdAt: string } | null;
+  updatedAt: string;
 }
 
 const MODEL_LABELS = { contracting: "Contracting", ownerFinancing: "Owner financing" } as const;
+const VERDICT_LABELS = { good: "Viable", warning: "Needs work", critical: "Not viable" } as const;
 
-function ExcelStatus({ run }: { run: ScenarioTableRow["latestRun"] }) {
-  if (!run) return <StatusBadge status="neutral">Not checked</StatusBadge>;
-  if (run.ok) return <StatusBadge status="good">Matches Excel</StatusBadge>;
-  return <StatusBadge status="critical">{run.discrepancyCount} differences</StatusBadge>;
+function ExcelStatus({ run, updatedAt }: { run: ScenarioTableRow["latestRun"]; updatedAt: string }) {
+  switch (reconciliationStatus(run, updatedAt)) {
+    case "unchecked":
+      return <StatusBadge status="neutral">Not checked</StatusBadge>;
+    case "outdated":
+      return <StatusBadge status="warning">Out of date</StatusBadge>;
+    case "matches":
+      return <StatusBadge status="good">Matches Excel</StatusBadge>;
+    case "differs":
+      return <StatusBadge status="critical">{run?.discrepancyCount} differences</StatusBadge>;
+  }
 }
 
 export function ScenarioTable({ rows }: { rows: ScenarioTableRow[] }) {
@@ -39,13 +50,16 @@ export function ScenarioTable({ rows }: { rows: ScenarioTableRow[] }) {
         <p className="text-sm text-ink-2">
           {rows.length} scenarios · select up to {MAX_COMPARE} to compare
         </p>
-        <Link
-          href={`/compare?ids=${selected.join(",")}`}
-          aria-disabled={selected.length < 2}
-          className={`${buttonClass("primary")} ${selected.length < 2 ? "pointer-events-none opacity-50" : ""}`}
-        >
-          Compare {selected.length > 0 ? `(${selected.length})` : ""}
-        </Link>
+        {selected.length < 2 ? (
+          // A real disabled button: a link styled as disabled could still be opened with the keyboard.
+          <button type="button" disabled className={`${buttonClass("primary")} opacity-50`}>
+            Compare {selected.length > 0 ? `(${selected.length})` : ""}
+          </button>
+        ) : (
+          <Link href={`/compare?ids=${selected.join(",")}`} className={buttonClass("primary")}>
+            Compare ({selected.length})
+          </Link>
+        )}
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
@@ -60,6 +74,7 @@ export function ScenarioTable({ rows }: { rows: ScenarioTableRow[] }) {
               <th className="py-2.5 pr-4 text-right font-medium" scope="col">Project IRR</th>
               <th className="py-2.5 pr-4 text-right font-medium" scope="col">Equity IRR</th>
               <th className="py-2.5 pr-4 text-right font-medium" scope="col">Payback</th>
+              <th className="py-2.5 pr-4 font-medium" scope="col">Verdict</th>
               <th className="py-2.5 pr-5 font-medium" scope="col">Excel check</th>
             </tr>
           </thead>
@@ -93,8 +108,11 @@ export function ScenarioTable({ rows }: { rows: ScenarioTableRow[] }) {
                 <td className="tabular py-3 pr-4 text-right">{formatPercent(row.projectIrr)}</td>
                 <td className="tabular py-3 pr-4 text-right">{formatPercent(row.equityIrr)}</td>
                 <td className="tabular py-3 pr-4 text-right">{formatYears(row.paybackYears)}</td>
+                <td className="py-3 pr-4">
+                  <StatusBadge status={row.verdict}>{VERDICT_LABELS[row.verdict]}</StatusBadge>
+                </td>
                 <td className="py-3 pr-5">
-                  <ExcelStatus run={row.latestRun} />
+                  <ExcelStatus run={row.latestRun} updatedAt={row.updatedAt} />
                 </td>
               </tr>
             ))}

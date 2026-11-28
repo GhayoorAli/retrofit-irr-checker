@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildScenarioInput, defaultScenarioInput } from "@/domain/inputs";
-import { NotFoundError, ValidationError } from "@/server/errors";
+import { buildScenarioInput, defaultScenarioInput, type ScenarioInput } from "@/domain/inputs";
+import { NotFoundError, StoredDataError, ValidationError } from "@/server/errors";
 import { RECONCILIATION_SCENARIOS } from "@/scenarios/reconciliationSet";
 import { createTestService } from "./helpers/testDb";
 
@@ -56,6 +56,27 @@ describe("create and read", () => {
     const b = await ctx.service.create({ ...validFields(), name: "B" });
     const result = await ctx.service.getMany([b.id, "bogus", a.id]);
     expect(result.map((s) => s.name)).toEqual(["B", "A"]);
+  });
+});
+
+describe("stored rows that no longer pass validation", () => {
+  // Simulates a row written before a schema change: the input is missing a field.
+  async function insertBrokenRow() {
+    const { pvKwp: _removed, ...incomplete } = buildScenarioInput();
+    return ctx.repository.insert({ name: "Old row", description: "", input: incomplete as ScenarioInput });
+  }
+
+  it("leaves the row out of the list and of reconcile-all instead of failing everything", async () => {
+    await insertBrokenRow();
+    const healthy = await ctx.service.create({ name: "Healthy", input: buildScenarioInput() });
+
+    expect((await ctx.service.list()).map((scenario) => scenario.id)).toEqual([healthy.id]);
+    expect(await ctx.service.reconcileAll("api")).toMatchObject({ total: 1, failed: 0 });
+  });
+
+  it("reports the row itself as stored data needing attention", async () => {
+    const broken = await insertBrokenRow();
+    await expect(ctx.service.get(broken.id)).rejects.toBeInstanceOf(StoredDataError);
   });
 });
 

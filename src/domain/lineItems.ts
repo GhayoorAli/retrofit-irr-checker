@@ -30,12 +30,12 @@ export interface LineItemSpec {
 export const LINE_ITEMS = {
   // Energy balance
   pvYield: { label: "PV generation", section: "energy", unit: "kWh", formula: "pvKwp × pvSpecificYield × (1 − pvDegradation)^t" },
-  pvSelfConsumed: { label: "PV used on site", section: "energy", unit: "kWh", formula: "pvYield × pvSelfConsumptionRatio" },
+  pvSelfConsumed: { label: "PV used on site", section: "energy", unit: "kWh", formula: "pvToHeatPump + pvToTenants" },
   pvExported: { label: "PV exported to grid", section: "energy", unit: "kWh", formula: "pvYield − pvSelfConsumed" },
-  hpHeat: { label: "Heat from heat pump", section: "energy", unit: "kWh", formula: "heatDemandKwh × heatPumpCoverage" },
+  hpHeat: { label: "Heat from heat pump", section: "energy", unit: "kWh", formula: "MIN(heatDemandKwh × heatPumpCoverage, heatPumpKw × 8,760 h)" },
   hpElectricity: { label: "Heat pump electricity", section: "energy", unit: "kWh", formula: "hpHeat ÷ seasonalCop" },
-  pvToHeatPump: { label: "PV to heat pump", section: "energy", unit: "kWh", formula: "MIN(hpElectricity × hpPvShare, pvSelfConsumed)" },
-  pvToTenants: { label: "PV sold to tenants", section: "energy", unit: "kWh", formula: "pvSelfConsumed − pvToHeatPump" },
+  pvToHeatPump: { label: "PV to heat pump", section: "energy", unit: "kWh", formula: "MIN(hpElectricity × hpPvShare, pvYield × pvSelfConsumptionRatio)" },
+  pvToTenants: { label: "PV sold to tenants", section: "energy", unit: "kWh", formula: "MIN(pvYield × pvSelfConsumptionRatio − pvToHeatPump, tenant demand)" },
   hpGridElectricity: { label: "Heat pump electricity from grid", section: "energy", unit: "kWh", formula: "hpElectricity − pvToHeatPump" },
 
   // Prices
@@ -62,7 +62,7 @@ export const LINE_ITEMS = {
 
   // Operating result
   operatingResult: { label: "Operating result", section: "result", unit: "€", formula: "totalRevenue − totalOpex" },
-  operatorFee: { label: "re-green operator share", section: "result", unit: "€", formula: "owner financing: operatingResult × (1 − ownerYieldShare); contracting: 0" },
+  operatorFee: { label: "re-green operator share", section: "result", unit: "€", formula: "owner financing: MAX(0, operatingResult) × (1 − ownerYieldShare); contracting: 0" },
   cfads: { label: "Cashflow available for debt service", section: "result", unit: "€", formula: "operatingResult − operatorFee" },
 
   // Debt service

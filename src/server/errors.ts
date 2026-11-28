@@ -7,6 +7,14 @@ export class NotFoundError extends Error {
   }
 }
 
+/** A stored row no longer fits the current schema. The request was fine; the data needs attention. */
+export class StoredDataError extends Error {
+  constructor(message: string, cause: unknown) {
+    super(message, { cause });
+    this.name = "StoredDataError";
+  }
+}
+
 export interface FieldIssue {
   path: string;
   message: string;

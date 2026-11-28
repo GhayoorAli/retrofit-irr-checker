@@ -89,7 +89,43 @@ test.describe("scenario workspace", () => {
     await page.goto(`/scenarios/${id}`);
     await page.getByRole("tab", { name: "Sensitivity" }).click();
     await expect(page.getByText("What moves the project IRR")).toBeVisible();
-    await expect(page.getByRole("figure").getByText("PV specific yield")).toBeVisible();
+    const row = page.getByRole("figure").getByTitle("PV specific yield");
+    await expect(row).toBeVisible();
+
+    // Hovering a row shows the input values behind its two bars.
+    const tooltip = page.getByRole("tooltip").filter({ hasText: "PV specific yield" });
+    await expect(tooltip).toBeHidden();
+    await row.hover();
+    await expect(tooltip).toContainText("720 kWh/kWp → IRR 2.80 %");
+    await expect(tooltip).toContainText("1,080 kWh/kWp → IRR 7.57 %");
+  });
+
+  test("answers at a glance whether the project is viable", async ({ page, request }) => {
+    const viable = await createScenario(request, uniqueName("Viable"));
+    await page.goto(`/scenarios/${viable}`);
+    const verdict = page.getByRole("region", { name: "Verdict" });
+    await expect(verdict.getByRole("heading")).toContainText("Viable");
+    await expect(verdict.getByText(/Lowest DSCR 1\.31/)).toBeVisible();
+
+    const failing = await createScenario(request, uniqueName("Not viable"), { tenantPrice: 0, heatPrice: 0, feedInTariff: 0 });
+    await page.goto(`/scenarios/${failing}`);
+    await expect(page.getByRole("region", { name: "Verdict" }).getByRole("heading")).toContainText("Not viable");
+  });
+
+  test("shows the offer from the building owner's side for both models", async ({ page, request }) => {
+    const id = await createScenario(request, uniqueName("Owner offer"));
+    await page.goto(`/scenarios/${id}`);
+    await page.getByRole("tab", { name: "Owner offer" }).click();
+
+    await expect(page.getByRole("heading", { name: "Offer for the building owner" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Your investment" })).toContainText("€0");
+    await expect(page.getByRole("group", { name: "Roof lease per year" })).toContainText("€12,000");
+    await expect(page.getByRole("group", { name: "Plant passes to you" })).toContainText("€1");
+    await expect(page.getByRole("button", { name: "Print or save as PDF" })).toBeVisible();
+
+    await page.getByRole("radio", { name: /Owner financing/ }).check();
+    await expect(page.getByRole("group", { name: "Your investment" })).toContainText("€1,138,800");
+    await expect(page.getByRole("group", { name: "Return on your own funds" })).toBeVisible();
   });
 
   test("deletes a scenario", async ({ page, request }) => {

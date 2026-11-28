@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildScenarioInput } from "@/domain/inputs";
 import { runModel } from "@/domain/model";
 import { RECONCILIATION_SCENARIOS } from "@/scenarios/reconciliationSet";
+import { randomScenarioInputs } from "@/testing/randomInputs";
 import { evaluateWorkbook } from "./evaluate";
 import { CENT_TOLERANCE, compareWithWorkbook, reconcileScenario } from "./reconcile";
 import { buildReferenceWorkbook, SHEETS } from "./referenceModel";
@@ -72,5 +73,16 @@ describe("compareWithWorkbook", () => {
 
     expect(report.ok).toBe(false);
     expect(report.formulaErrors.join()).toContain("Capex!C2");
+  });
+});
+
+describe("reconciliation over random valid inputs", () => {
+  // Beyond the 25 named scenarios: the engine and the workbook must agree wherever the inputs land.
+  it("matches Excel to the cent for 60 seeded random scenarios", () => {
+    const failures = randomScenarioInputs(60, 844).flatMap((input, index) => {
+      const report = reconcileScenario(input);
+      return report.ok ? [] : [{ index, first: report.discrepancies[0] ?? report.formulaErrors[0] }];
+    });
+    expect(failures).toEqual([]);
   });
 });

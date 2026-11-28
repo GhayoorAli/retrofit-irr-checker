@@ -14,8 +14,8 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col">
-        <header className="border-b border-line bg-card">
+      <body className="flex min-h-full flex-col" suppressHydrationWarning>
+        <header className="border-b border-line bg-card print:hidden">
           <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-6">
             <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
               <span aria-hidden className="inline-block size-2.5 rounded-full bg-accent" />

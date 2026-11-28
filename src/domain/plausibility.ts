@@ -50,8 +50,16 @@ export function checkPlausibility(input: ScenarioInput, result: ModelResult): Pl
     });
   }
 
-  if (input.heatPumpKw > 0 && firstYear) {
-    const fullLoadHours = firstYear.hpHeat / input.heatPumpKw;
+  // Judged on the heat the pump is asked to cover, not on what the model lets it deliver after capping.
+  const requestedHeat = input.heatDemandKwh * input.heatPumpCoverage;
+  if (requestedHeat > 0 && input.heatPumpKw === 0) {
+    warnings.push({
+      code: "heat-pump-undersized",
+      field: "heatPumpKw",
+      message: "The heat pump is asked to cover part of the heat demand but has no capacity, so it delivers no heat.",
+    });
+  } else if (requestedHeat > 0) {
+    const fullLoadHours = requestedHeat / input.heatPumpKw;
     const [hoursMin, hoursMax] = limits.heatPumpFullLoadHoursRange;
     if (fullLoadHours > hoursMax) {
       warnings.push({
@@ -68,12 +76,16 @@ export function checkPlausibility(input: ScenarioInput, result: ModelResult): Pl
     }
   }
 
-  if (firstYear && firstYear.pvToTenants > input.buildingElectricityKwh) {
-    warnings.push({
-      code: "pv-exceeds-tenant-demand",
-      field: "pvSelfConsumptionRatio",
-      message: "PV sold to tenants is larger than their annual demand. Lower the self-consumption ratio.",
-    });
+  if (firstYear && firstYear.pvYield > 0) {
+    const assumed = input.pvSelfConsumptionRatio;
+    const achieved = firstYear.pvSelfConsumed / firstYear.pvYield;
+    if (assumed - achieved > 1e-9) {
+      warnings.push({
+        code: "pv-exceeds-tenant-demand",
+        field: "pvSelfConsumptionRatio",
+        message: `The building cannot use ${(assumed * 100).toFixed(0)} % of the PV on site: tenants and heat pump take only ${(achieved * 100).toFixed(0)} %. The surplus is exported at the feed-in tariff.`,
+      });
+    }
   }
 
   if (firstYear && input.tenantPrice >= firstYear.gridPrice) {

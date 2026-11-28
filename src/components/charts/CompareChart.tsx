@@ -1,6 +1,7 @@
 "use client";
 
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { SERIES_COLORS } from "@/lib/compare";
 import { formatEuro, formatEuroCompact } from "@/lib/format";
 
 export interface CompareSeries {
@@ -10,7 +11,6 @@ export interface CompareSeries {
 }
 
 /** Categorical slots in fixed order; colour follows the scenario's position in the URL. */
-export const SERIES_COLORS = ["var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-4)"] as const;
 
 export function CompareChart({ series }: { series: CompareSeries[] }) {
   const years = Math.max(...series.map((s) => s.cumulative.length));

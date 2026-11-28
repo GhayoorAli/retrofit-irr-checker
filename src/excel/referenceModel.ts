@@ -139,12 +139,12 @@ interface YearRefs {
 const YEAR_FORMULAS: Record<LineItemKey, (refs: YearRefs) => string> = {
   // Energy balance
   pvYield: ({ t }) => `in_pvKwp*in_pvSpecificYield*(1-in_pvDegradation)^${t}`,
-  pvSelfConsumed: ({ r }) => `${r("pvYield")}*in_pvSelfConsumptionRatio`,
+  pvSelfConsumed: ({ r }) => `${r("pvToHeatPump")}+${r("pvToTenants")}`,
   pvExported: ({ r }) => `${r("pvYield")}-${r("pvSelfConsumed")}`,
-  hpHeat: () => `in_heatDemandKwh*in_heatPumpCoverage`,
+  hpHeat: () => `MIN(in_heatDemandKwh*in_heatPumpCoverage,in_heatPumpKw*8760)`,
   hpElectricity: ({ r }) => `${r("hpHeat")}/in_seasonalCop`,
-  pvToHeatPump: ({ r }) => `MIN(${r("hpElectricity")}*in_hpPvShare,${r("pvSelfConsumed")})`,
-  pvToTenants: ({ r }) => `${r("pvSelfConsumed")}-${r("pvToHeatPump")}`,
+  pvToHeatPump: ({ r }) => `MIN(${r("hpElectricity")}*in_hpPvShare,${r("pvYield")}*in_pvSelfConsumptionRatio)`,
+  pvToTenants: ({ r }) => `MIN(${r("pvYield")}*in_pvSelfConsumptionRatio-${r("pvToHeatPump")},in_buildingElectricityKwh)`,
   hpGridElectricity: ({ r }) => `${r("hpElectricity")}-${r("pvToHeatPump")}`,
 
   // Prices
@@ -173,7 +173,7 @@ const YEAR_FORMULAS: Record<LineItemKey, (refs: YearRefs) => string> = {
 
   // Operating result
   operatingResult: ({ r }) => `${r("totalRevenue")}-${r("totalOpex")}`,
-  operatorFee: ({ r }) => `IF(in_isContracting=1,0,${r("operatingResult")}*(1-in_ownerYieldShare))`,
+  operatorFee: ({ r }) => `IF(in_isContracting=1,0,MAX(0,${r("operatingResult")})*(1-in_ownerYieldShare))`,
   cfads: ({ r }) => `${r("operatingResult")}-${r("operatorFee")}`,
 
   // Debt service
@@ -320,8 +320,10 @@ function buildModelSheet(horizonYears: number) {
  * negative returns, e.g. equity during a loss-making loan period. Retrying with
  * lower guesses is the usual spreadsheet fix and keeps the workbook standalone.
  */
-// -0.9 is needed by LibreOffice Calc for near-total losses (e.g. a one-year term: IRR ≈ -93 %).
-const IRR_GUESSES = [0, -0.3, -0.6, -0.9];
+// Spreadsheet IRR() is Newton's method from one guess and gives up when that guess is far from the
+// root. The chain covers near-total losses (-0.9 is needed by LibreOffice Calc for a one-year term
+// at about -93 %, -0.95 to -0.999 for anything worse) and very high returns (1, 10, 100).
+const IRR_GUESSES = [0, -0.3, -0.6, -0.9, -0.95, -0.99, -0.995, -0.999, 1, 10, 100];
 
 function robustIrr(cashflowRange: string): string {
   const attempts = [`IRR(${cashflowRange})`, ...IRR_GUESSES.map((guess) => `IRR(${cashflowRange},${guess})`)];

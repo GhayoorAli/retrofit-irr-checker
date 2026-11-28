@@ -1,21 +1,32 @@
 import { z } from "zod";
 import { scenarioInputSchema, type ScenarioInput } from "@/domain/inputs";
 import { runModel, type ModelResult } from "@/domain/model";
+import { computeOwnerOffer, type OwnerOffer } from "@/domain/ownerOffer";
 import { checkPlausibility, type PlausibilityWarning } from "@/domain/plausibility";
+import { assessProject, type Verdict } from "@/domain/verdict";
 import { reconcileScenario } from "@/excel/reconcile";
 import { RECONCILIATION_SCENARIOS } from "@/scenarios/reconciliationSet";
 import type { ReconciliationRunRow, ReconciliationTrigger, ScenarioRow } from "./db/schema";
-import { NotFoundError, ValidationError } from "./errors";
+import { NotFoundError, StoredDataError, ValidationError } from "./errors";
 import type { ScenarioChangeNotifier } from "./notifier";
 import type { ScenarioRepository } from "./scenarioRepository";
 
-export const scenarioFieldsSchema = z.object({
-  name: z.string().trim().min(1, "Name is required").max(120),
-  description: z.string().trim().max(500).default(""),
+const nameSchema = z.string().trim().min(1, "Name is required").max(120);
+const descriptionSchema = z.string().trim().max(500);
+
+/** Unknown keys are rejected, so a typo such as "nmae" is an error instead of a silent no-op. */
+export const scenarioFieldsSchema = z.strictObject({
+  name: nameSchema,
+  description: descriptionSchema.default(""),
   input: scenarioInputSchema,
 });
 
-export const scenarioPatchSchema = scenarioFieldsSchema.partial();
+/** Written out instead of `.partial()`: the default on description would otherwise wipe it on every patch. */
+export const scenarioPatchSchema = z.strictObject({
+  name: nameSchema.optional(),
+  description: descriptionSchema.optional(),
+  input: scenarioInputSchema.optional(),
+});
 
 const idSchema = z.uuid();
 
@@ -48,6 +59,8 @@ export interface ScenarioEvaluation {
   scenario: Scenario;
   result: ModelResult;
   warnings: PlausibilityWarning[];
+  verdict: Verdict;
+  ownerOffer: OwnerOffer;
 }
 
 export interface ReconcileAllSummary {
@@ -58,14 +71,29 @@ export interface ReconcileAllSummary {
 
 function toScenario(row: ScenarioRow): Scenario {
   // Stored input is re-validated on read, so a schema change never feeds the engine bad data silently.
+  const input = scenarioInputSchema.safeParse(row.input);
+  if (!input.success) throw new StoredDataError(`Scenario "${row.name}" has stored inputs that no longer pass validation`, input.error);
   return {
     id: row.id,
     name: row.name,
     description: row.description,
-    input: scenarioInputSchema.parse(row.input),
+    input: input.data,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+/** For lists: one unreadable row must not take the whole list or a batch run down with it. */
+function readable(rows: ScenarioRow[]): Scenario[] {
+  return rows.flatMap((row) => {
+    try {
+      return [toScenario(row)];
+    } catch (error) {
+      if (!(error instanceof StoredDataError)) throw error;
+      console.warn(error.message);
+      return [];
+    }
+  });
 }
 
 function toRun(row: ReconciliationRunRow): ReconciliationRun {
@@ -105,17 +133,20 @@ export function createScenarioService({ repository, notify }: ScenarioServiceDep
     return toScenario(row);
   }
 
-  async function reconcile(id: string, trigger: ReconciliationTrigger): Promise<ReconciliationRun> {
-    const scenario = await requireScenario(id);
+  async function reconcileLoaded(scenario: Scenario, trigger: ReconciliationTrigger): Promise<ReconciliationRun> {
     const report = reconcileScenario(scenario.input);
     return toRun(await repository.insertRun(scenario.id, trigger, report));
+  }
+
+  async function reconcile(id: string, trigger: ReconciliationTrigger): Promise<ReconciliationRun> {
+    return reconcileLoaded(await requireScenario(id), trigger);
   }
 
   return {
     async list(): Promise<ScenarioListItem[]> {
       const [rows, runs] = await Promise.all([repository.list(), repository.latestRuns()]);
       const latestByScenario = new Map(runs.map((run) => [run.scenarioId, withoutReport(toRun(run))]));
-      return rows.map((row) => ({ ...toScenario(row), latestRun: latestByScenario.get(row.id) ?? null }));
+      return readable(rows).map((scenario) => ({ ...scenario, latestRun: latestByScenario.get(scenario.id) ?? null }));
     },
 
     get: requireScenario,
@@ -123,7 +154,7 @@ export function createScenarioService({ repository, notify }: ScenarioServiceDep
     async getMany(ids: string[]): Promise<Scenario[]> {
       const valid = ids.filter((id) => idSchema.safeParse(id).success);
       const rows = await repository.findByIds(valid);
-      const byId = new Map(rows.map((row) => [row.id, toScenario(row)]));
+      const byId = new Map(readable(rows).map((scenario) => [scenario.id, scenario]));
       return valid.flatMap((id) => byId.get(id) ?? []);
     },
 
@@ -152,17 +183,22 @@ export function createScenarioService({ repository, notify }: ScenarioServiceDep
     async evaluate(id: string): Promise<ScenarioEvaluation> {
       const scenario = await requireScenario(id);
       const result = runModel(scenario.input);
-      return { scenario, result, warnings: checkPlausibility(scenario.input, result) };
+      return {
+        scenario,
+        result,
+        warnings: checkPlausibility(scenario.input, result),
+        verdict: assessProject(scenario.input, result),
+        ownerOffer: computeOwnerOffer(scenario.input, result),
+      };
     },
 
     reconcile,
 
     async reconcileAll(trigger: ReconciliationTrigger): Promise<ReconcileAllSummary> {
-      const rows = await repository.list();
       const runs: ReconcileAllSummary["runs"] = [];
-      for (const row of rows) {
-        const run = await reconcile(row.id, trigger);
-        runs.push({ ...withoutReport(run), scenarioName: row.name });
+      for (const scenario of readable(await repository.list())) {
+        const run = await reconcileLoaded(scenario, trigger);
+        runs.push({ ...withoutReport(run), scenarioName: scenario.name });
       }
       return { total: runs.length, failed: runs.filter((run) => !run.ok).length, runs };
     },

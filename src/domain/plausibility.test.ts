@@ -37,4 +37,17 @@ describe("checkPlausibility", () => {
     const [warning] = checkPlausibility(input, runModel(input));
     expect(warning.field).toBe("gridFee");
   });
+
+  it("warns when a heat pump with no capacity is asked to cover heat", () => {
+    const input = buildScenarioInput({ heatPumpKw: 0 });
+    const warning = checkPlausibility(input, runModel(input)).find((w) => w.code === "heat-pump-undersized");
+    expect(warning?.message).toMatch(/no capacity/);
+    expect(codesFor({ heatPumpKw: 0, heatPumpCoverage: 0 })).not.toContain("heat-pump-undersized");
+  });
+
+  it("says how much PV the building can really use when the assumed share is too high", () => {
+    const input = buildScenarioInput({ pvKwp: 1_500 });
+    const warning = checkPlausibility(input, runModel(input)).find((w) => w.code === "pv-exceeds-tenant-demand");
+    expect(warning?.message).toMatch(/cannot use 70 % .* only 51 %/);
+  });
 });

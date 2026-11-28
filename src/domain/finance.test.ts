@@ -102,3 +102,33 @@ describe("paybackPeriod", () => {
     expect(paybackPeriod([-100, 60, 60, -50, 100])).toBeCloseTo(1 + 40 / 60, 12);
   });
 });
+
+describe("irr for very high returns", () => {
+  it("finds returns above 1,000 %", () => {
+    expect(irr([-1, 20])).toBeCloseTo(19, 8);
+    // (1 + r)² − 36.14 (1 + r) − 36.14 = 0  →  1 + r = 37.1138
+    expect(irr([-1, 36.14, 36.14])).toBeCloseTo(36.1138, 3);
+  });
+
+  it("still returns null when the cashflows never change sign", () => {
+    expect(irr([10, 20, 30])).toBeNull();
+    expect(irr([-10, -20])).toBeNull();
+  });
+});
+
+describe("irr with several sign changes", () => {
+  it("returns the root closest to the guess, as a spreadsheet does", () => {
+    // (1 + r)² − 2.3 (1 + r) + 1.32 = 0 has the two roots 10 % and 20 %.
+    const cashflows = [-100, 230, -132];
+    expect(irr(cashflows, 0.05)).toBeCloseTo(0.1, 8);
+    expect(irr(cashflows, 0.3)).toBeCloseTo(0.2, 8);
+  });
+
+  it("finds a root even when the NPV is negative at both ends of the range", () => {
+    // Invest, earn, then pay a large clean-up cost: negative at -99 % and at very high rates.
+    const cashflows = [-100, 150, 150, -190];
+    const rate = irr(cashflows);
+    expect(rate).not.toBeNull();
+    expect(Math.abs(npv(rate as number, cashflows))).toBeLessThan(1e-6);
+  });
+});

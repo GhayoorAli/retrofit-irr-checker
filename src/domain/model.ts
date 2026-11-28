@@ -75,6 +75,9 @@ export function computeCapex(input: ScenarioInput): CapexBreakdown {
   };
 }
 
+/** A heat pump cannot deliver more than its rated output in every hour of the year. */
+export const HOURS_PER_YEAR = 8_760;
+
 function gridPriceBase(input: ScenarioInput): number {
   return (
     input.gridEnergyPrice +
@@ -101,13 +104,16 @@ function computeYear({ input, capex, year, openingDebt, previousCumulative }: Ye
   const inflationFactor = (1 + input.inflationRate) ** t;
 
   // Energy balance
+  // Each flow is capped by what can physically take it: the heat pump by its rated output,
+  // on-site PV by what the heat pump and the tenants actually consume. The rest is exported.
   const pvYield = input.pvKwp * input.pvSpecificYield * (1 - input.pvDegradation) ** t;
-  const pvSelfConsumed = pvYield * input.pvSelfConsumptionRatio;
-  const pvExported = pvYield - pvSelfConsumed;
-  const hpHeat = input.heatDemandKwh * input.heatPumpCoverage;
+  const pvUsableOnSite = pvYield * input.pvSelfConsumptionRatio;
+  const hpHeat = Math.min(input.heatDemandKwh * input.heatPumpCoverage, input.heatPumpKw * HOURS_PER_YEAR);
   const hpElectricity = hpHeat / input.seasonalCop;
-  const pvToHeatPump = Math.min(hpElectricity * input.hpPvShare, pvSelfConsumed);
-  const pvToTenants = pvSelfConsumed - pvToHeatPump;
+  const pvToHeatPump = Math.min(hpElectricity * input.hpPvShare, pvUsableOnSite);
+  const pvToTenants = Math.min(pvUsableOnSite - pvToHeatPump, input.buildingElectricityKwh);
+  const pvSelfConsumed = pvToHeatPump + pvToTenants;
+  const pvExported = pvYield - pvSelfConsumed;
   const hpGridElectricity = hpElectricity - pvToHeatPump;
 
   // Prices
@@ -135,7 +141,8 @@ function computeYear({ input, capex, year, openingDebt, previousCumulative }: Ye
 
   // Operating result
   const operatingResult = totalRevenue - totalOpex;
-  const operatorFee = isContracting ? 0 : operatingResult * (1 - input.ownerYieldShare);
+  // The operator takes its share of a positive result only; a loss stays with the owner of the plant.
+  const operatorFee = isContracting ? 0 : Math.max(0, operatingResult) * (1 - input.ownerYieldShare);
   const cfads = operatingResult - operatorFee;
 
   // Debt service

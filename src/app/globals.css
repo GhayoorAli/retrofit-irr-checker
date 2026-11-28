@@ -51,3 +51,14 @@ body {
 .tabular {
   font-variant-numeric: tabular-nums;
 }
+
+/* Printed offers: white paper, no page chrome (hidden with print:hidden where it is rendered). */
+@media print {
+  body {
+    background: #ffffff;
+  }
+
+  @page {
+    margin: 14mm;
+  }
+}

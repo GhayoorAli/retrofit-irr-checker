@@ -144,13 +144,15 @@ const numericShape = Object.fromEntries(
   NUMERIC_FIELD_KEYS.map((key) => [key, numberSchema(fieldSpec(key))]),
 ) as { [K in NumericFieldKey]: z.ZodNumber };
 
+export const TENOR_EXCEEDS_TERM_MESSAGE = "Loan tenor cannot be longer than the contract term";
+
 export const scenarioInputSchema = z
   .object({
     model: z.enum(BUSINESS_MODELS),
     ...numericShape,
   })
   .refine((input) => input.loanTenorYears <= input.horizonYears, {
-    message: "Loan tenor cannot be longer than the contract term",
+    message: TENOR_EXCEEDS_TERM_MESSAGE,
     path: ["loanTenorYears"],
   });
 

@@ -46,6 +46,15 @@
                 "type": "string",
                 "operation": "equals"
               }
+            },
+            {
+              "id": "scenario-id-is-uuid",
+              "leftValue": "={{ $json.body.scenarioId }}",
+              "rightValue": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
             }
           ],
           "combinator": "and"
@@ -120,7 +129,7 @@
         -200
       ],
       "parameters": {
-        "jsCode": "const { run } = $input.first().json;\nconst event = $('Scenario changed').first().json.body;\nconst rows = run.report.discrepancies.slice(0, 25).map((d) =>\n  `<tr><td>${d.cell}</td><td>${d.item}${d.year ? ` (year ${d.year})` : ''}</td><td>${d.engine}</td><td>${d.excel}</td><td>${d.difference}</td></tr>`\n).join('');\nconst errors = run.report.formulaErrors.map((e) => `<li>${e}</li>`).join('');\nconst link = `${$env.RETROFIT_APP_URL}/scenarios/${run.scenarioId}`;\nreturn [{ json: {\n  subject: `Excel reconciliation failed: ${event.scenarioName} (${run.discrepancyCount} differences)`,\n  html: `<p>The scenario <a href=\"${link}\">${event.scenarioName}</a> no longer matches the Excel reference model after its last change.</p>\n<p>${run.checkedValues} values compared, largest difference ${run.maxAbsDifference}.</p>\n${errors ? `<h3>Formula errors</h3><ul>${errors}</ul>` : ''}\n${rows ? `<h3>First differences</h3><table border=\"1\" cellpadding=\"4\" cellspacing=\"0\"><tr><th>Cell</th><th>Item</th><th>Engine</th><th>Excel</th><th>Difference</th></tr>${rows}</table>` : ''}`\n} }];"
+        "jsCode": "// Scenario names are free text typed by users; escape everything that goes into the HTML email.\nconst esc = (value) => String(value).replace(/[&<>\"']/g, (c) => `&#${c.charCodeAt(0)};`);\nconst { run } = $input.first().json;\n// Ratios (IRR, DSCR) need more digits than euro amounts.\nconst fmt = (v) => (v === null || v === undefined ? \"–\" : Math.abs(v) < 10 ? v.toPrecision(6) : v.toFixed(2));\nconst event = $('Scenario changed').first().json.body;\nconst rows = run.report.discrepancies.slice(0, 25).map((d) =>\n  `<tr><td>${esc(d.cell)}</td><td>${esc(d.item)}${d.year ? ` (year ${d.year})` : ''}</td><td>${fmt(d.engine)}</td><td>${fmt(d.excel)}</td><td>${fmt(d.difference)}</td></tr>`\n).join('');\nconst errors = run.report.formulaErrors.map((e) => `<li>${esc(e)}</li>`).join('');\nconst link = `${$env.RETROFIT_PUBLIC_URL}/scenarios/${encodeURIComponent(run.scenarioId)}`;\nreturn [{ json: {\n  subject: `Excel reconciliation failed: ${event.scenarioName} (${run.discrepancyCount} differences)`,\n  html: `<p>The scenario <a href=\"${link}\">${esc(event.scenarioName)}</a> no longer matches the Excel reference model after its last change.</p>\n<p>${run.checkedValues} values compared, largest difference ${fmt(run.maxAbsDifference)}.</p>\n${errors ? `<h3>Formula errors</h3><ul>${errors}</ul>` : ''}\n${rows ? `<h3>First differences</h3><table border=\"1\" cellpadding=\"4\" cellspacing=\"0\"><tr><th>Cell</th><th>Item</th><th>Engine</th><th>Excel</th><th>Difference</th></tr>${rows}</table>` : ''}`\n} }];"
       }
     },
     {
@@ -233,7 +242,7 @@
         200
       ],
       "parameters": {
-        "jsCode": "const summary = $input.first().json;\nconst failed = summary.runs.filter((r) => !r.ok);\nconst items = failed.map((r) => `<li><a href=\"${$env.RETROFIT_APP_URL}/scenarios/${r.scenarioId}\">${r.scenarioName}</a>: ${r.discrepancyCount} differences</li>`).join('');\nreturn [{ json: {\n  subject: `Daily Excel reconciliation: ${summary.failed} of ${summary.total} scenarios differ`,\n  html: `<p>${summary.failed} of ${summary.total} scenarios no longer match the Excel reference model.</p><ul>${items}</ul>`\n} }];"
+        "jsCode": "// Scenario names are free text typed by users; escape everything that goes into the HTML email.\nconst esc = (value) => String(value).replace(/[&<>\"']/g, (c) => `&#${c.charCodeAt(0)};`);\nconst summary = $input.first().json;\nconst failed = summary.runs.filter((r) => !r.ok);\nconst items = failed.map((r) => `<li><a href=\"${$env.RETROFIT_PUBLIC_URL}/scenarios/${encodeURIComponent(r.scenarioId)}\">${esc(r.scenarioName)}</a>: ${r.discrepancyCount} differences</li>`).join('');\nreturn [{ json: {\n  subject: `Daily Excel reconciliation: ${summary.failed} of ${summary.total} scenarios differ`,\n  html: `<p>${summary.failed} of ${summary.total} scenarios no longer match the Excel reference model.</p><ul>${items}</ul>`\n} }];"
       }
     },
     {

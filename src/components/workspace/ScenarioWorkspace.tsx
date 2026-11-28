@@ -5,18 +5,23 @@ import { useMemo, useState, useTransition } from "react";
 import { deleteScenarioAction, saveScenarioAction } from "@/app/actions";
 import { scenarioInputSchema, type NumericFieldKey, type ScenarioInput } from "@/domain/inputs";
 import { runModel } from "@/domain/model";
+import { computeOwnerOffer } from "@/domain/ownerOffer";
 import { checkPlausibility } from "@/domain/plausibility";
 import { sensitivity } from "@/domain/sensitivity";
+import { assessProject } from "@/domain/verdict";
+import { fieldErrors } from "@/lib/fieldErrors";
 import type { ReconciliationRun } from "@/server/scenarioService";
 import { TornadoChart } from "../charts/TornadoChart";
 import { Button, Card } from "../ui";
 import { CashflowTable } from "./CashflowTable";
 import { InputForm, type DraftInput } from "./InputForm";
 import { Overview } from "./Overview";
+import { OwnerOfferPanel } from "./OwnerOfferPanel";
 import { ReconciliationPanel } from "./ReconciliationPanel";
 
 const TABS = [
   { id: "overview", label: "Overview" },
+  { id: "offer", label: "Owner offer" },
   { id: "cashflow", label: "Cashflow table" },
   { id: "sensitivity", label: "Sensitivity" },
   { id: "excel", label: "Excel check" },
@@ -28,17 +33,8 @@ export interface WorkspaceScenario {
   name: string;
   description: string;
   input: ScenarioInput;
-}
-
-function fieldErrors(draft: DraftInput): Partial<Record<string, string>> {
-  const parsed = scenarioInputSchema.safeParse(draft);
-  if (parsed.success) return {};
-  const errors: Partial<Record<string, string>> = {};
-  for (const issue of parsed.error.issues) {
-    const key = String(issue.path[0] ?? "");
-    errors[key] ??= issue.code === "invalid_type" ? "Enter a number" : issue.message;
-  }
-  return errors;
+  /** Null until the scenario has been saved once. */
+  updatedAt: string | null;
 }
 
 export function ScenarioWorkspace({ scenario, latestRun }: { scenario: WorkspaceScenario; latestRun: ReconciliationRun | null }) {
@@ -47,6 +43,7 @@ export function ScenarioWorkspace({ scenario, latestRun }: { scenario: Workspace
   const [description, setDescription] = useState(scenario.description);
   const [draft, setDraft] = useState<DraftInput>(scenario.input);
   const [saved, setSaved] = useState({ name: scenario.name, description: scenario.description, input: scenario.input });
+  const [updatedAt, setUpdatedAt] = useState(scenario.updatedAt);
   const [tab, setTab] = useState<TabId>("overview");
   const [highlighted, setHighlighted] = useState<NumericFieldKey>();
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -67,6 +64,8 @@ export function ScenarioWorkspace({ scenario, latestRun }: { scenario: Workspace
   // The engine is pure and fast (well under a millisecond), so results follow every keystroke.
   const result = useMemo(() => runModel(input), [input]);
   const warnings = useMemo(() => checkPlausibility(input, result), [input, result]);
+  const verdict = useMemo(() => assessProject(input, result), [input, result]);
+  const ownerOffer = useMemo(() => (tab === "offer" ? computeOwnerOffer(input, result) : null), [input, result, tab]);
   const sensitivityData = useMemo(() => (tab === "sensitivity" ? sensitivity(input) : null), [input, tab]);
 
   const isDirty =
@@ -83,7 +82,11 @@ export function ScenarioWorkspace({ scenario, latestRun }: { scenario: Workspace
         setSaveError(response.issues.map((issue) => `${issue.path}: ${issue.message}`).join("; "));
         return;
       }
+      // The server stores trimmed text; mirror that here, or the form would look unsaved forever.
+      setName(name.trim());
+      setDescription(description.trim());
       setSaved({ name: name.trim(), description: description.trim(), input });
+      setUpdatedAt(response.updatedAt);
       if (scenario.id === null) router.push(`/scenarios/${response.id}`);
     });
 
@@ -101,7 +104,7 @@ export function ScenarioWorkspace({ scenario, latestRun }: { scenario: Workspace
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4 print:hidden">
         <div className="min-w-0 flex-1">
           <label htmlFor="scenario-name" className="sr-only">
             Scenario name
@@ -146,8 +149,8 @@ export function ScenarioWorkspace({ scenario, latestRun }: { scenario: Workspace
         </p>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
-        <aside aria-label="Inputs" className="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto lg:pr-1">
+      <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)] print:block">
+        <aside aria-label="Inputs" className="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto lg:pr-1 print:hidden">
           <InputForm value={draft} errors={errors} highlighted={highlighted} onChange={changeDraft} />
         </aside>
 
@@ -158,7 +161,7 @@ export function ScenarioWorkspace({ scenario, latestRun }: { scenario: Workspace
             </p>
           )}
 
-          <div role="tablist" aria-label="Result views" className="mb-5 flex gap-1 border-b border-line">
+          <div role="tablist" aria-label="Result views" className="mb-5 flex gap-1 border-b border-line print:hidden">
             {TABS.map(({ id, label }) => (
               <button
                 key={id}
@@ -176,7 +179,10 @@ export function ScenarioWorkspace({ scenario, latestRun }: { scenario: Workspace
           </div>
 
           <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-            {tab === "overview" && <Overview result={result} warnings={warnings} onFocusField={focusField} />}
+            {tab === "overview" && <Overview result={result} verdict={verdict} warnings={warnings} onFocusField={focusField} />}
+            {tab === "offer" && ownerOffer && (
+              <OwnerOfferPanel offer={ownerOffer} scenarioName={name.trim()} ownerShare={input.ownerYieldShare} />
+            )}
             {tab === "cashflow" && <CashflowTable result={result} />}
             {tab === "sensitivity" && sensitivityData && (
               <Card>
@@ -185,7 +191,7 @@ export function ScenarioWorkspace({ scenario, latestRun }: { scenario: Workspace
             )}
             {tab === "excel" &&
               (scenario.id ? (
-                <ReconciliationPanel scenarioId={scenario.id} initialRun={latestRun} isDirty={isDirty} />
+                <ReconciliationPanel scenarioId={scenario.id} initialRun={latestRun} isDirty={isDirty} scenarioUpdatedAt={updatedAt} />
               ) : (
                 <p className="text-sm text-ink-2">Create the scenario first; the Excel check runs on saved scenarios.</p>
               ))}

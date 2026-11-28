@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultScenarioInput } from "@/domain/inputs";
+import { defaultScenarioInput, NUMERIC_FIELD_KEYS, scenarioInputSchema } from "@/domain/inputs";
 import type { ScenarioService } from "@/server/scenarioService";
 import { createTestService } from "./helpers/testDb";
 
@@ -15,12 +15,19 @@ vi.mock("@/server/services", () => ({
   getScenarioService: async () => currentService,
 }));
 
+// Handlers are called directly here, outside a Next.js request, where `connection()` has nothing to wait for.
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  connection: async () => {},
+}));
+
 const scenariosRoute = await import("@/app/api/scenarios/route");
 const scenarioRoute = await import("@/app/api/scenarios/[id]/route");
 const resultRoute = await import("@/app/api/scenarios/[id]/result/route");
 const reconcileRoute = await import("@/app/api/scenarios/[id]/reconcile/route");
 const exportRoute = await import("@/app/api/scenarios/[id]/export/route");
 const reconcileAllRoute = await import("@/app/api/reconcile/route");
+const defaultsRoute = await import("@/app/api/defaults/route");
 
 const BASE = "http://localhost/api";
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
@@ -110,6 +117,26 @@ describe("/api/scenarios/[id]", () => {
     expect((await scenarioRoute.GET(new Request(`${BASE}/scenarios/${id}`), params(id))).status).toBe(404);
   });
 
+  it("keeps the description when only the name is patched", async () => {
+    const created = await scenariosRoute.POST(
+      jsonRequest(`${BASE}/scenarios`, "POST", { name: "Office", description: "Keep me", input: defaultScenarioInput() }),
+    );
+    const { id } = (await created.json()).scenario;
+
+    const patched = await scenarioRoute.PATCH(jsonRequest(`${BASE}/scenarios/${id}`, "PATCH", { name: "Renamed" }), params(id));
+    expect(patched.status).toBe(200);
+    expect((await patched.json()).scenario).toMatchObject({ name: "Renamed", description: "Keep me" });
+  });
+
+  it("rejects unknown fields instead of ignoring them", async () => {
+    const { id } = await createViaApi();
+    const patched = await scenarioRoute.PATCH(jsonRequest(`${BASE}/scenarios/${id}`, "PATCH", { nmae: "Typo" }), params(id));
+    expect(patched.status).toBe(400);
+
+    const created = await scenariosRoute.POST(jsonRequest(`${BASE}/scenarios`, "POST", { name: "X", input: defaultScenarioInput(), extra: 1 }));
+    expect(created.status).toBe(400);
+  });
+
   it("answers 404 for a malformed id", async () => {
     const response = await scenarioRoute.GET(new Request(`${BASE}/scenarios/abc`), params("abc"));
     expect(response.status).toBe(404);
@@ -123,6 +150,15 @@ describe("/api/scenarios/[id]/result", () => {
     expect(body.result.years).toHaveLength(20);
     expect(body.result.metrics.projectIrr).toBeGreaterThan(0);
     expect(body.warnings).toEqual([]);
+  });
+
+  it("returns the verdict and the owner's view of the same case", async () => {
+    const { id } = await createViaApi();
+    const body = await (await resultRoute.GET(new Request(`${BASE}/scenarios/${id}/result`), params(id))).json();
+    expect(body.verdict.status).toBe("good");
+    expect(body.verdict.checks).toHaveLength(4);
+    expect(body.ownerOffer).toMatchObject({ model: "contracting", investment: 0, termYears: 20 });
+    expect(body.ownerOffer.years).toHaveLength(20);
   });
 });
 
@@ -162,5 +198,33 @@ describe("/api/scenarios/[id]/export", () => {
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load((await response.arrayBuffer()) as ExcelJS.Buffer);
     expect(workbook.getWorksheet("Model")).toBeDefined();
+  });
+});
+
+describe("/api/defaults", () => {
+  it("returns a complete, valid default input", async () => {
+    const body = await defaultsRoute.GET().json();
+    expect(scenarioInputSchema.safeParse(body.input).success).toBe(true);
+    expect(body.input).toEqual(defaultScenarioInput());
+    expect(body.businessModels).toEqual(["contracting", "ownerFinancing"]);
+  });
+
+  it("describes the unit and allowed range of every field", async () => {
+    const { fields } = await defaultsRoute.GET().json();
+    expect(Object.keys(fields)).toEqual(NUMERIC_FIELD_KEYS);
+    expect(fields.seasonalCop).toEqual({ label: "Jahresarbeitszahl (seasonal COP)", group: "system", unit: "factor", min: 1, max: 7, integer: false });
+    expect(fields.horizonYears.integer).toBe(true);
+  });
+
+  it("supports the Heatload Yield Modeller flow: defaults + sizing overrides → new scenario", async () => {
+    const { input } = await defaultsRoute.GET().json();
+    const sizing = { pvKwp: 640, pvSpecificYield: 905, pvSelfConsumptionRatio: 0.74, heatPumpKw: 310, heatPumpCoverage: 0.91, seasonalCop: 3.1 };
+
+    const response = await scenariosRoute.POST(
+      jsonRequest(`${BASE}/scenarios`, "POST", { name: "Office Frankfurt 3 – sized", input: { ...input, ...sizing } }),
+    );
+
+    expect(response.status).toBe(201);
+    expect((await response.json()).scenario.input).toMatchObject(sizing);
   });
 });

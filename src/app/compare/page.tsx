@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { CompareChart, SERIES_COLORS } from "@/components/charts/CompareChart";
+import { CompareChart } from "@/components/charts/CompareChart";
 import { Card, PageHeader } from "@/components/ui";
 import { runModel, type ModelResult } from "@/domain/model";
-import { parseCompareIds } from "@/lib/compare";
+import { parseCompareIds, SERIES_COLORS } from "@/lib/compare";
 import { formatEuro, formatNumber, formatPercent, formatYears } from "@/lib/format";
 import { getScenarioService } from "@/server/services";
 

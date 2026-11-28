@@ -33,7 +33,9 @@ services:
       GENERIC_TIMEZONE: Europe/Berlin
       TZ: Europe/Berlin
       WEBHOOK_URL: http://localhost:5690/
+      # Where n8n calls the API (from inside Docker) vs. where links in emails point (your browser).
       RETROFIT_APP_URL: ${RETROFIT_APP_URL:-http://host.docker.internal:3000}
+      RETROFIT_PUBLIC_URL: ${RETROFIT_PUBLIC_URL:-http://localhost:3000}
       RETROFIT_API_TOKEN: ${API_TOKEN:-}
       N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:-local-dev-secret}
       REPORT_FROM_EMAIL: reconciliation@retrofit.local

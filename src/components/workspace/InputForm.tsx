@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { BUSINESS_MODELS, INPUT_GROUPS, NUMERIC_FIELD_KEYS, fieldSpec, type BusinessModel, type NumericFieldKey } from "@/domain/inputs";
 import { displayUnit, fromDisplayValue, toDisplayValue } from "@/lib/format";
 
@@ -65,6 +66,17 @@ function NumberField({ field, value, error, highlighted, onChange }: {
 
 export function InputForm({ value, errors, highlighted, onChange }: InputFormProps) {
   const setField = (field: NumericFieldKey, fieldValue: number) => onChange({ ...value, [field]: fieldValue });
+  // Which groups the user has open. A group with an error or the highlighted field is forced open on top
+  // of this, and the toggle event records it, so it does not snap shut again once the error is fixed.
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set(INPUT_GROUPS.slice(0, 2).map((group) => group.id)));
+  const setGroupOpen = (id: string, open: boolean) =>
+    setOpenGroups((current) => {
+      if (current.has(id) === open) return current;
+      const next = new Set(current);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
 
   return (
     <div className="space-y-3">
@@ -93,12 +105,17 @@ export function InputForm({ value, errors, highlighted, onChange }: InputFormPro
         </div>
       </fieldset>
 
-      {INPUT_GROUPS.map((group, index) => {
+      {INPUT_GROUPS.map((group) => {
         const fields = NUMERIC_FIELD_KEYS.filter((key) => fieldSpec(key).group === group.id);
         const groupErrors = fields.filter((key) => errors[key]).length;
         const containsHighlight = highlighted !== undefined && fields.includes(highlighted);
         return (
-          <details key={group.id} open={index < 2 || groupErrors > 0 || containsHighlight} className="group rounded-lg border border-line bg-card">
+          <details
+            key={group.id}
+            open={openGroups.has(group.id) || groupErrors > 0 || containsHighlight}
+            onToggle={(event) => setGroupOpen(group.id, event.currentTarget.open)}
+            className="group rounded-lg border border-line bg-card"
+          >
             <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-semibold">
               <span>
                 {group.label}

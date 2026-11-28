@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { checkPlausibility } from "@/domain/plausibility";
 import { runModel } from "@/domain/model";
+import { assessProject } from "@/domain/verdict";
 import { ScenarioTable, type ScenarioTableRow } from "@/components/ScenarioTable";
 import { SubmitButton } from "@/components/SubmitButton";
 import { buttonClass, PageHeader } from "@/components/ui";
@@ -47,7 +48,9 @@ async function ScenarioList() {
       equityIrr: result.metrics.equityIrr,
       paybackYears: result.metrics.paybackYears,
       warningCount: checkPlausibility(scenario.input, result).length,
+      verdict: assessProject(scenario.input, result).status,
       latestRun: scenario.latestRun,
+      updatedAt: scenario.updatedAt,
     };
   });
 

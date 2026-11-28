@@ -229,3 +229,44 @@ describe("runModel cashflows and metrics", () => {
     expect(runModel(base)).toEqual(runModel(base));
   });
 });
+
+describe("physical caps", () => {
+  it("sells tenants no more PV than they consume and exports the surplus", () => {
+    // 1,500 kWp × 900 × 70 % = 945,000 kWh usable on site; the heat pump takes 90,000, tenants need 600,000.
+    const [year1] = runModel(buildScenarioInput({ pvKwp: 1_500 })).years;
+    expect(year1.pvToTenants).toBe(600_000);
+    expect(year1.pvSelfConsumed).toBe(690_000);
+    expect(year1.pvExported).toBeCloseTo(1_350_000 - 690_000, 6);
+    expect(year1.tenantRevenue).toBeCloseTo(90_000, 6);
+    expect(year1.feedInRevenue).toBeCloseTo(660_000 * 0.06, 6);
+    expect(year1.newCo2).toBeGreaterThanOrEqual(0);
+  });
+
+  it("delivers no heat without heat pump capacity", () => {
+    const [year1] = runModel(buildScenarioInput({ heatPumpKw: 0 })).years;
+    expect(year1.hpHeat).toBe(0);
+    expect(year1.heatRevenue).toBe(0);
+    expect(year1.hpElectricity).toBe(0);
+  });
+
+  it("limits heat to the heat pump running every hour of the year", () => {
+    const [year1] = runModel(buildScenarioInput({ heatPumpKw: 10 })).years;
+    expect(year1.hpHeat).toBe(87_600);
+  });
+
+  it("leaves the default scenario untouched, because no cap binds there", () => {
+    const [year1] = runModel(base).years;
+    expect(year1.hpHeat).toBe(765_000);
+    expect(year1.pvToTenants).toBeCloseTo(414_000, 6);
+    expect(year1.pvSelfConsumed).toBeCloseTo(720_000 * 0.7, 6);
+  });
+});
+
+describe("owner financing in a loss year", () => {
+  it("charges no operator fee and leaves the loss with the owner", () => {
+    const { years } = runModel(buildScenarioInput({ model: "ownerFinancing", tenantPrice: 0, heatPrice: 2 }));
+    expect(years[0].operatingResult).toBeLessThan(0);
+    expect(years[0].operatorFee).toBe(0);
+    expect(years[0].cfads).toBe(years[0].operatingResult);
+  });
+});

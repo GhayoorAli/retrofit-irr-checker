@@ -16,7 +16,9 @@
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "reconcile": "tsx scripts/reconcile.ts",
     "db:generate": "drizzle-kit generate",
+    "db:studio": "drizzle-kit studio",
     "n8n:setup": "bash scripts/n8n-setup.sh",
+    "demo:n8n-failure": "tsx scripts/demo-n8n-failure.ts",
     "verify:libreoffice": "tsx scripts/verify-libreoffice.ts"
   },
   "dependencies": {

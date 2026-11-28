@@ -4,14 +4,16 @@ import { useState, useTransition } from "react";
 import { reconcileScenarioAction } from "@/app/actions";
 import type { ReconciliationRun } from "@/server/scenarioService";
 import { formatNumber } from "@/lib/format";
+import { reconciliationStatus } from "@/lib/reconciliationStatus";
 import { Button, Card, StatusBadge, buttonClass } from "../ui";
 
 const MAX_LISTED = 50;
 
-export function ReconciliationPanel({ scenarioId, initialRun, isDirty }: {
+export function ReconciliationPanel({ scenarioId, initialRun, isDirty, scenarioUpdatedAt }: {
   scenarioId: string;
   initialRun: ReconciliationRun | null;
   isDirty: boolean;
+  scenarioUpdatedAt: string | null;
 }) {
   const [run, setRun] = useState(initialRun);
   const [pending, startTransition] = useTransition();
@@ -55,23 +57,38 @@ export function ReconciliationPanel({ scenarioId, initialRun, isDirty }: {
         {error && <p className="mt-3 text-sm text-critical">{error}</p>}
       </Card>
 
-      {run ? <RunResult run={run} /> : <p className="text-sm text-ink-2">This scenario has not been reconciled yet.</p>}
+      {run ? (
+        <RunResult run={run} outdated={reconciliationStatus(run, scenarioUpdatedAt) === "outdated"} />
+      ) : (
+        <p className="text-sm text-ink-2">This scenario has not been reconciled yet.</p>
+      )}
     </div>
   );
 }
 
-function RunResult({ run }: { run: ReconciliationRun }) {
+function RunResult({ run, outdated }: { run: ReconciliationRun; outdated: boolean }) {
   const { report } = run;
   return (
     <Card
       title={
         <span className="flex items-center gap-3">
           Last run
-          {run.ok ? <StatusBadge status="good">Matches Excel</StatusBadge> : <StatusBadge status="critical">{run.discrepancyCount} differences</StatusBadge>}
+          {outdated ? (
+            <StatusBadge status="warning">Out of date</StatusBadge>
+          ) : run.ok ? (
+            <StatusBadge status="good">Matches Excel</StatusBadge>
+          ) : (
+            <StatusBadge status="critical">{run.discrepancyCount} differences</StatusBadge>
+          )}
         </span>
       }
       actions={<span className="text-xs text-ink-3">{new Date(run.createdAt).toLocaleString("en-GB")} · {run.trigger}</span>}
     >
+      {outdated && (
+        <p className="mb-4 text-sm text-amber-900">
+          <span aria-hidden>! </span>The scenario was saved after this check. Reconcile again to confirm the current inputs.
+        </p>
+      )}
       <dl className="grid grid-cols-3 gap-4 text-sm">
         <div>
           <dt className="text-xs text-ink-2">Values compared</dt>

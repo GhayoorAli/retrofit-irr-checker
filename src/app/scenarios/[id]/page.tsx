@@ -19,7 +19,7 @@ async function LoadedWorkspace({ params }: { params: Promise<{ id: string }> }) 
   return (
     <ScenarioWorkspace
       key={scenario.id}
-      scenario={{ id: scenario.id, name: scenario.name, description: scenario.description, input: scenario.input }}
+      scenario={{ id: scenario.id, name: scenario.name, description: scenario.description, input: scenario.input, updatedAt: scenario.updatedAt }}
       latestRun={runs[0] ?? null}
     />
   );

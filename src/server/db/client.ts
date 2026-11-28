@@ -22,10 +22,16 @@ async function connect(): Promise<Database> {
   const url = process.env.DATABASE_URL;
 
   if (url) {
-    const client = postgres(url, { max: 5 });
+    // prepare: false keeps pooled connection strings (PgBouncer in transaction mode, e.g. Neon) working.
+    const client = postgres(url, { max: 5, prepare: false });
     const db = drizzlePostgres(client, { schema });
     await migratePostgres(db, { migrationsFolder: MIGRATIONS_FOLDER });
     return db;
+  }
+
+  if (process.env.VERCEL) {
+    // Serverless filesystems are read-only and short-lived, so the embedded database cannot work there.
+    throw new Error("DATABASE_URL is not set. Configure a PostgreSQL connection string (e.g. Neon) in the Vercel project settings.");
   }
 
   const dataDir = process.env.PGLITE_DATA_DIR ?? path.join(process.cwd(), ".data", "pglite");

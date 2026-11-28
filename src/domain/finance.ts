@@ -21,15 +21,17 @@ function hasSignChange(cashflows: readonly number[]): boolean {
 const IRR_TOLERANCE = 1e-10;
 const IRR_MAX_ITERATIONS = 100;
 const IRR_LOWER_BOUND = -0.9999;
-const IRR_UPPER_BOUND = 10;
+/** Far above any real project (100,000,000 %); only bounds the search. */
+const IRR_UPPER_BOUND = 1e6;
 
 /**
  * Internal rate of return. Returns null when no IRR exists, i.e. when the
  * cashflows never change sign (Excel shows #NUM! in that case).
  *
  * Newton's method converges fast for typical project cashflows. If it diverges
- * or leaves the valid range, bisection over [-99.99 %, 1000 %] takes over, which
- * is slower but always finds a root when the bracket contains one.
+ * or leaves the valid range, a bracketing search over [-99.99 %, 100,000,000 %]
+ * takes over, so very high returns and cashflows with several sign changes are
+ * handled as well.
  */
 export function irr(cashflows: readonly number[], guess = 0.1): number | null {
   if (!hasSignChange(cashflows)) return null;
@@ -46,19 +48,46 @@ export function irr(cashflows: readonly number[], guess = 0.1): number | null {
     rate = next;
   }
 
-  return bisectIrr(cashflows);
+  return bisectIrr(cashflows, guess);
 }
 
-function bisectIrr(cashflows: readonly number[]): number | null {
-  let low = IRR_LOWER_BOUND;
-  let high = IRR_UPPER_BOUND;
-  let npvLow = npv(low, cashflows);
-  if (Math.sign(npvLow) === Math.sign(npv(high, cashflows))) return null;
+/** Rates at which the NPV is sampled to find sign changes: fine steps up to 100 %, then doubling. */
+function searchGrid(): number[] {
+  const grid = [IRR_LOWER_BOUND, -0.999, -0.995];
+  for (let rate = -0.99; rate < 1; rate += 0.01) grid.push(Number(rate.toFixed(2)));
+  for (let rate = 1; rate <= IRR_UPPER_BOUND; rate *= 2) grid.push(rate);
+  return grid;
+}
 
+/**
+ * Fallback when Newton fails. Cashflows that change sign more than once can have
+ * several IRRs, so checking only the ends of the range is not enough: the NPV is
+ * sampled over the whole range and the root closest to the guess is refined,
+ * which is also the root a spreadsheet's IRR() converges to from that guess.
+ */
+function bisectIrr(cashflows: readonly number[], guess: number): number | null {
+  const grid = searchGrid();
+  let best: [number, number] | null = null;
+  let previous = npv(grid[0], cashflows);
+
+  for (let i = 1; i < grid.length; i++) {
+    const current = npv(grid[i], cashflows);
+    if (current === 0) return grid[i];
+    if (Math.sign(current) !== Math.sign(previous)) {
+      const distance = (bracket: [number, number]) => Math.min(Math.abs(bracket[0] - guess), Math.abs(bracket[1] - guess));
+      const bracket: [number, number] = [grid[i - 1], grid[i]];
+      if (best === null || distance(bracket) < distance(best)) best = bracket;
+    }
+    previous = current;
+  }
+  if (best === null) return null;
+
+  let [low, high] = best;
+  let npvLow = npv(low, cashflows);
   for (let i = 0; i < 300; i++) {
     const mid = (low + high) / 2;
     const npvMid = npv(mid, cashflows);
-    if (Math.abs(npvMid) < IRR_TOLERANCE || high - low < IRR_TOLERANCE) return mid;
+    if (npvMid === 0 || high - low < IRR_TOLERANCE) return mid;
     if (Math.sign(npvMid) === Math.sign(npvLow)) {
       low = mid;
       npvLow = npvMid;

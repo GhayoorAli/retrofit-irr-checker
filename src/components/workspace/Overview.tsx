@@ -3,6 +3,7 @@
 import { fieldSpec, type NumericFieldKey } from "@/domain/inputs";
 import type { ModelResult } from "@/domain/model";
 import type { PlausibilityWarning } from "@/domain/plausibility";
+import type { Verdict } from "@/domain/verdict";
 import { formatEuro, formatNumber, formatPercent, formatYears } from "@/lib/format";
 import { AnnualCashflowChart, CumulativeCashflowChart } from "../charts/CashflowCharts";
 import { Card, Stat } from "../ui";
@@ -21,8 +22,9 @@ const CAPEX_ROWS: { key: keyof ModelResult["capex"]; label: string; strong?: boo
   { key: "equityAmount", label: "of which equity" },
 ];
 
-export function Overview({ result, warnings, onFocusField }: {
+export function Overview({ result, verdict, warnings, onFocusField }: {
   result: ModelResult;
+  verdict: Verdict;
   warnings: PlausibilityWarning[];
   onFocusField: (field: NumericFieldKey) => void;
 }) {
@@ -31,6 +33,8 @@ export function Overview({ result, warnings, onFocusField }: {
 
   return (
     <div className="space-y-5">
+      <VerdictBanner verdict={verdict} />
+
       {warnings.length > 0 && (
         <section aria-label="Plausibility warnings" className="rounded-lg border border-amber-300 bg-amber-50 p-4">
           <h2 className="text-sm font-semibold text-amber-950">
@@ -125,5 +129,35 @@ export function Overview({ result, warnings, onFocusField }: {
         </Card>
       </div>
     </div>
+  );
+}
+
+const VERDICT_STYLES: Record<Verdict["status"], { box: string; icon: string }> = {
+  good: { box: "border-green-200 bg-green-50 text-green-950", icon: "✓" },
+  warning: { box: "border-amber-300 bg-amber-50 text-amber-950", icon: "!" },
+  critical: { box: "border-red-200 bg-red-50 text-red-950", icon: "✕" },
+};
+
+/** The answer first: is this project viable, and which of the four checks say so. */
+function VerdictBanner({ verdict }: { verdict: Verdict }) {
+  const style = VERDICT_STYLES[verdict.status];
+  return (
+    <section aria-label="Verdict" className={`rounded-lg border p-4 ${style.box}`}>
+      <h2 className="text-sm font-semibold">
+        <span aria-hidden>{style.icon} </span>
+        {verdict.headline}
+      </h2>
+      <ul className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+        {verdict.checks.map((check) => (
+          <li key={check.id} className="flex gap-2">
+            <span aria-hidden>{check.passed ? "✓" : "✕"}</span>
+            <span>
+              <span className="font-medium">{check.label}:</span> <span className="sr-only">{check.passed ? "passed. " : "failed. "}</span>
+              {check.detail}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

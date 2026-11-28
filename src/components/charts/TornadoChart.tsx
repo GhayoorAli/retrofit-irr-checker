@@ -1,10 +1,13 @@
+import { fieldSpec } from "@/domain/inputs";
 import type { SensitivityResult } from "@/domain/sensitivity";
-import { formatPercent } from "@/lib/format";
+import { displayUnit, formatPercent, toDisplayValue } from "@/lib/format";
 
 /**
  * Horizontal tornado chart in plain HTML: each row shows the project IRR when
  * one input is lowered (blue) or raised (orange) by the given step, around the
  * base IRR. Values are printed next to every bar, so colour is never the only cue.
+ * Hovering or focusing a row adds the input values behind the two bars and the
+ * change against the base IRR in percentage points.
  */
 export function TornadoChart({ data }: { data: SensitivityResult }) {
   const { base, rows, delta } = data;
@@ -19,6 +22,16 @@ export function TornadoChart({ data }: { data: SensitivityResult }) {
   const width = (value: number | null) => (value === null ? 0 : (Math.abs(value - base) / scale) * MAX_BAR_PERCENT);
   const side = (value: number | null) => (value !== null && value < base ? "left" : "right");
   const step = Math.round(delta * 100);
+  const inputValue = (key: (typeof rows)[number]["key"], value: number) => {
+    const { unit } = fieldSpec(key);
+    const shown = toDisplayValue(value, unit).toLocaleString("en-GB", { maximumFractionDigits: 2 });
+    return [shown, displayUnit(unit)].filter(Boolean).join(" ");
+  };
+  const change = (value: number | null) => {
+    if (value === null) return "no IRR";
+    const points = (value - base) * 100;
+    return `${points >= 0 ? "+" : "−"}${Math.abs(points).toFixed(2)} points`;
+  };
 
   return (
     <figure>
@@ -36,7 +49,11 @@ export function TornadoChart({ data }: { data: SensitivityResult }) {
       </div>
       <div className="space-y-2.5">
         {rows.map((row) => (
-          <div key={row.key} className="grid grid-cols-[minmax(0,16rem)_1fr] items-center gap-4">
+          <div
+            key={row.key}
+            tabIndex={0}
+            className="group relative grid grid-cols-[minmax(0,16rem)_1fr] items-center gap-4 rounded outline-none hover:bg-ink/[0.03] focus-visible:ring-2 focus-visible:ring-[var(--series-1)]"
+          >
             <div className="truncate text-right text-sm text-ink-2" title={row.label}>
               {row.label}
             </div>
@@ -64,6 +81,23 @@ export function TornadoChart({ data }: { data: SensitivityResult }) {
                   </div>
                 );
               })}
+            </div>
+            <div
+              role="tooltip"
+              className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-card px-3 py-2 text-xs shadow-md group-hover:block group-focus-visible:block"
+            >
+              <div className="mb-1 font-medium">{row.label}</div>
+              {(
+                [
+                  [row.lowValue, row.low, "var(--series-1)"],
+                  [row.highValue, row.high, "var(--series-2)"],
+                ] as const
+              ).map(([input, value, color]) => (
+                <div key={color} className="tabular flex items-center gap-1.5 text-ink-2">
+                  <span aria-hidden className="inline-block size-2 rounded-sm" style={{ background: color }} />
+                  {inputValue(row.key, input)} → IRR {formatPercent(value, 2)} ({change(value)})
+                </div>
+              ))}
             </div>
           </div>
         ))}

@@ -53,6 +53,46 @@ describe("n8n workflow", () => {
     }
   });
 
+  it("only reads environment variables that docker-compose.yml sets for n8n", () => {
+    const used = new Set([...JSON.stringify(workflow).matchAll(/\$env\.([A-Z0-9_]+)/g)].map((match) => match[1]));
+    const compose = readFileSync(path.join(process.cwd(), "docker-compose.yml"), "utf8");
+    expect(used.size).toBeGreaterThan(0);
+    for (const name of used) expect(compose, `${name} is not set in docker-compose.yml`).toMatch(new RegExp(`^\\s+${name}:`, "m"));
+  });
+
+  it("links emails to the browser URL, not the in-Docker API address", () => {
+    const code = workflow.nodes
+      .filter((node) => node.type === "n8n-nodes-base.code")
+      .map((node) => String(node.parameters.jsCode))
+      .join("\n");
+    expect(code).toContain("$env.RETROFIT_PUBLIC_URL");
+    expect(code).not.toContain("$env.RETROFIT_APP_URL");
+  });
+
+  it("escapes user text before it goes into the HTML emails", () => {
+    const codeNodes = workflow.nodes.filter((node) => node.type === "n8n-nodes-base.code");
+    expect(codeNodes).toHaveLength(2);
+    for (const node of codeNodes) {
+      const code = String(node.parameters.jsCode);
+      // Run the node's own escape helper against markup a user could type as a scenario name.
+      const esc = new Function(`${code.split("\n").slice(0, 2).join("\n")}; return esc;`)() as (value: unknown) => string;
+      expect(esc(`<a href="x">Tom & 'Co'</a>`)).not.toMatch(/[<>"']/);
+      // In HTML, names only ever appear wrapped in esc(); the plain-text subject line is exempt.
+      const html = code
+        .split("\n")
+        .filter((line) => !line.trimStart().startsWith("subject:"))
+        .join("\n");
+      expect(html).not.toMatch(/\$\{(event|r)\.scenarioName\}/);
+      expect(html).toMatch(/esc\((event|r)\.scenarioName\)/);
+    }
+  });
+
+  it("only reconciles ids that are UUIDs, so the id cannot reshape the API URL", () => {
+    const secretCheck = JSON.stringify(workflow.nodes.find((node) => node.name === "Secret valid?"));
+    expect(secretCheck).toContain("scenario-id-is-uuid");
+    expect(secretCheck).toContain("$json.body.scenarioId");
+  });
+
   it("checks the shared secret the app sends", () => {
     const secretCheck = JSON.stringify(workflow.nodes.find((node) => node.name === "Secret valid?"));
     expect(secretCheck).toContain("x-webhook-secret");

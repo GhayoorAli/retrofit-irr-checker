@@ -2,7 +2,7 @@ import "server-only";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { RECONCILIATION_TRIGGERS, type ReconciliationTrigger } from "./db/schema";
-import { NotFoundError, ValidationError } from "./errors";
+import { NotFoundError, StoredDataError, ValidationError } from "./errors";
 
 export class UnauthorizedError extends Error {
   constructor() {
@@ -50,6 +50,9 @@ export async function handle(run: () => Promise<Response>): Promise<Response> {
     }
     if (error instanceof NotFoundError) {
       return Response.json({ error: error.message }, { status: 404 });
+    }
+    if (error instanceof StoredDataError) {
+      return Response.json({ error: error.message }, { status: 422 });
     }
     console.error(error);
     return Response.json({ error: "Internal server error" }, { status: 500 });
